@@ -2,9 +2,9 @@
 
 Small Go utility for scanning configured game-server folders and publishing selected assets to a web-download directory.
 
-## Установка и первый запуск (Linux)
+## Installation and first run (Linux)
 
-Понадобятся Git, Go 1.22 или новее и веб-сервер для раздачи файлов. SQLite входит в состав программы, отдельный сервер БД не нужен.
+You need Git, Go 1.22 or later, and a web server to serve the files. SQLite is embedded; no separate database server is required.
 
 ```bash
 git clone https://github.com/Akllike/fastdownload-sync.git
@@ -15,13 +15,13 @@ sudo install -d /etc/fastdownload-sync /var/lib/fastdownload-sync /var/www/html/
 sudo cp -n configs/config.example.yaml /etc/fastdownload-sync/config.yaml
 ```
 
-Откройте `/etc/fastdownload-sync/config.yaml` и настройте:
+Edit `/etc/fastdownload-sync/config.yaml`:
 
-- `sources`: для каждого сервера задайте своё `name` и реальный `path` до папки `cstrike`. Для Docker указывайте путь **на хосте**, а не внутри контейнера. `extensions` определяет, какие файлы публиковать, `exclude` — какие пропускать.
-- `destination`: каталог, который раздаёт веб-сервер. Он не должен находиться внутри источника, и наоборот.
-- `state_file` и `scan_interval`: где хранить состояние SQLite и как часто делать полную сверку (по умолчанию `5m`).
+- `sources`: Give each game server a unique `name` and set `path` to its actual `cstrike` directory. For Docker, use the path on the **host**, not the path inside the container. `extensions` selects which files to publish; `exclude` lists patterns to skip.
+- `destination`: The directory served by your web server. The destination and source directories must not be nested inside each other.
+- `state_file` and `scan_interval`: Set the location of the SQLite state file and the time between full scans (default: `5m`).
 
-Сначала проверьте настройки и список файлов. `scan` ничего не публикует, но может создать файл состояния. `sync` запускает разовую публикацию:
+Validate the configuration and review the file list before publishing. `scan` does not publish files, but it may create the state database. Run `sync` to publish files once:
 
 ```bash
 sudo /opt/fastdownload-sync/bin/fastdownload-sync validate
@@ -30,11 +30,11 @@ sudo /opt/fastdownload-sync/bin/fastdownload-sync sync
 sudo /opt/fastdownload-sync/bin/fastdownload-sync status
 ```
 
-Чтобы использовать другой YAML, укажите `-config /путь/к/config.yaml` **перед** командой. Для фоновой работы используйте `watch`; не запускайте вручную второй `watch` на той же папке назначения.
+To use a different YAML file, place `-config /path/to/config.yaml` **before** the command. Use `watch` to keep files in sync continuously. Do not start a second watcher for the same destination.
 
-### Автозапуск через systemd
+### Run automatically with systemd
 
-В шаблоне `deploy/fastdownload-sync.service` сверьте `ReadOnlyPaths` с путями источников, а `ReadWritePaths` — с каталогами назначения и состояния. Если каталогов из примера нет (например, вы не используете Pterodactyl), замените их реальными путями перед установкой. У процесса должны быть права чтения источников и записи в каталог назначения и состояния.
+In `deploy/fastdownload-sync.service`, set `ReadOnlyPaths` to match your source directories and `ReadWritePaths` to match the destination and state directories. Replace any example directories that do not exist on your host, such as the Pterodactyl volume path. The service must be able to read the sources and write to the destination and state directories.
 
 ```bash
 sudo install -m 0644 deploy/fastdownload-sync.service /etc/systemd/system/fastdownload-sync.service
@@ -44,15 +44,15 @@ sudo systemctl status fastdownload-sync.service
 sudo journalctl -u fastdownload-sync.service -f
 ```
 
-### Подключение FastDL к игровому серверу
+### Configure FastDL on the game server
 
-Настройте веб-сервер так, чтобы `destination` был доступен по HTTP(S). При `name: css-main` файл `cstrike/maps/custom.bsp` будет доступен по адресу вида `https://example.com/fastdownload/css-main/maps/custom.bsp`. Сначала откройте этот URL, затем укажите базовый адрес без `maps/...` в конфиге игрового сервера:
+Set up your web server to serve `destination` over HTTP(S). With `name: css-main`, a file at `cstrike/maps/custom.bsp` should be available at `https://example.com/fastdownload/css-main/maps/custom.bsp`. Check that URL first, then set the base URL (without `maps/...`) in your game server configuration:
 
 ```cfg
 sv_downloadurl "https://example.com/fastdownload/css-main"
 ```
 
-`fastdownload-sync` сам не настраивает веб-сервер, не сжимает файлы и не удаляет их из веб-каталога. В режиме `watch` изменение файлов, которые не проходят фильтры, не запускает синхронизацию; периодическая полная сверка остаётся.
+`fastdownload-sync` does not configure your web server, compress assets, or delete published files. In `watch` mode, changes to files that do not pass the filters do not trigger a sync. Periodic full scans still run.
 
 ## Current commands
 
