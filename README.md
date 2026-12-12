@@ -2,6 +2,58 @@
 
 Small Go utility for scanning configured game-server folders and publishing selected assets to a web-download directory.
 
+## Установка и первый запуск (Linux)
+
+Понадобятся Git, Go 1.22 или новее и веб-сервер для раздачи файлов. SQLite входит в состав программы, отдельный сервер БД не нужен.
+
+```bash
+git clone https://github.com/Akllike/fastdownload-sync.git
+cd fastdownload-sync
+go build -o ./fastdownload-sync ./cmd/fastdownload-sync
+sudo install -D -m 0755 ./fastdownload-sync /opt/fastdownload-sync/bin/fastdownload-sync
+sudo install -d /etc/fastdownload-sync /var/lib/fastdownload-sync /var/www/html/fastdownload
+sudo cp -n configs/config.example.yaml /etc/fastdownload-sync/config.yaml
+```
+
+Откройте `/etc/fastdownload-sync/config.yaml` и настройте:
+
+- `sources`: для каждого сервера задайте своё `name` и реальный `path` до папки `cstrike`. Для Docker указывайте путь **на хосте**, а не внутри контейнера. `extensions` определяет, какие файлы публиковать, `exclude` — какие пропускать.
+- `destination`: каталог, который раздаёт веб-сервер. Он не должен находиться внутри источника, и наоборот.
+- `state_file` и `scan_interval`: где хранить состояние SQLite и как часто делать полную сверку (по умолчанию `5m`).
+
+Сначала проверьте настройки и список файлов. `scan` ничего не публикует, но может создать файл состояния. `sync` запускает разовую публикацию:
+
+```bash
+sudo /opt/fastdownload-sync/bin/fastdownload-sync validate
+sudo /opt/fastdownload-sync/bin/fastdownload-sync scan
+sudo /opt/fastdownload-sync/bin/fastdownload-sync sync
+sudo /opt/fastdownload-sync/bin/fastdownload-sync status
+```
+
+Чтобы использовать другой YAML, укажите `-config /путь/к/config.yaml` **перед** командой. Для фоновой работы используйте `watch`; не запускайте вручную второй `watch` на той же папке назначения.
+
+### Автозапуск через systemd
+
+В шаблоне `deploy/fastdownload-sync.service` сверьте `ReadOnlyPaths` с путями источников, а `ReadWritePaths` — с каталогами назначения и состояния. Если каталогов из примера нет (например, вы не используете Pterodactyl), замените их реальными путями перед установкой. У процесса должны быть права чтения источников и записи в каталог назначения и состояния.
+
+```bash
+sudo install -m 0644 deploy/fastdownload-sync.service /etc/systemd/system/fastdownload-sync.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now fastdownload-sync.service
+sudo systemctl status fastdownload-sync.service
+sudo journalctl -u fastdownload-sync.service -f
+```
+
+### Подключение FastDL к игровому серверу
+
+Настройте веб-сервер так, чтобы `destination` был доступен по HTTP(S). При `name: css-main` файл `cstrike/maps/custom.bsp` будет доступен по адресу вида `https://example.com/fastdownload/css-main/maps/custom.bsp`. Сначала откройте этот URL, затем укажите базовый адрес без `maps/...` в конфиге игрового сервера:
+
+```cfg
+sv_downloadurl "https://example.com/fastdownload/css-main"
+```
+
+`fastdownload-sync` сам не настраивает веб-сервер, не сжимает файлы и не удаляет их из веб-каталога. В режиме `watch` изменение файлов, которые не проходят фильтры, не запускает синхронизацию; периодическая полная сверка остаётся.
+
 ## Current commands
 
 - `fastdownload-sync validate` — validate configuration.

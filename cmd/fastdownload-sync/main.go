@@ -471,9 +471,15 @@ func watch(cfg config.Config) error {
 					if err := addWatchTree(watcher, event.Name); err != nil {
 						log.Printf("watch new directory %s: %v", event.Name, err)
 					}
+					// Directory creation alone cannot change a published asset. Keep
+					// watching the new tree, but don't trigger a full sync for it.
+					continue
 				}
 			}
 			if event.Op&(fsnotify.Create|fsnotify.Write|fsnotify.Remove|fsnotify.Rename) == 0 {
+				continue
+			}
+			if !relevantWatchEvent(cfg, event.Name) {
 				continue
 			}
 			if !debounceTimer.Stop() {
@@ -496,6 +502,23 @@ func watch(cfg config.Config) error {
 			run()
 		}
 	}
+}
+
+// relevantWatchEvent limits event-triggered reconciliations to files that can
+// actually be published by scan(). Periodic scans still provide a full safety net.
+func relevantWatchEvent(cfg config.Config, path string) bool {
+	cleanPath := filepath.Clean(path)
+	for _, src := range cfg.Sources {
+		rel, err := filepath.Rel(src.Path, cleanPath)
+		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+			continue
+		}
+		if excluded(filepath.ToSlash(rel), src.Exclude) || !allowedExtension(cleanPath, src.Extensions) {
+			return false
+		}
+		return true
+	}
+	return false
 }
 
 func addWatchTree(watcher *fsnotify.Watcher, root string) error {
